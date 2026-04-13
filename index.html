@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>macpow – Real-time Power Tree Dashboard</title>
+  <meta name="description" content="Web-based real-time power consumption monitor inspired by macpow for Apple Silicon Macs (M1–M5+)."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"/>
+  <style>
+/* ═══════════════════════════════════════════════
+   RESET & TOKENS
+═══════════════════════════════════════════════ */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:        #0b0d12;
+  --bg2:       #10131a;
+  --bg3:       #161921;
+  --bg4:       #1c2030;
+  --border:    #252835;
+  --border2:   #303448;
+  --sel:       #1b2540;
+  --txt:       #d4d8e8;
+  --txt2:      #9aa0b8;
+  --dim:       #5a6070;
+  --white:     #edf0fa;
+  --green:     #35d87a;
+  --green2:    #27c06a;
+  --yellow:    #f5c542;
+  --yellow2:   #e8b830;
+  --orange:    #f07830;
+  --red:       #f03858;
+  --blue:      #5b9cf5;
+  --cyan:      #38c8d5;
+  --purple:    #a076f0;
+  --accent:    #5b9cf5;
+  --row-h:     22px;
+  --font:      'JetBrains Mono','Fira Code','Cascadia Code',monospace;
+  --font-sans: 'Inter',system-ui,sans-serif;
+  --fs:        13px;
+  --fs-sm:     11.5px;
+  --fs-xs:     10.5px;
+}
+html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--font);font-size:var(--fs);line-height:1.45;overflow:hidden;-webkit-font-smoothing:antialiased}
+
+/* ═══════════════════════════════════════════════
+   LAYOUT SHELL
+═══════════════════════════════════════════════ */
+#app{display:flex;flex-direction:column;height:100vh;overflow:hidden;position:relative}
+
+/* ─── TOP BAR ─── */
+#topbar{
+  flex:0 0 36px;display:flex;align-items:center;gap:10px;
+  background:var(--bg2);border-bottom:1px solid var(--border);
+  padding:0 12px;user-select:none;
+}
+.traffic{display:flex;gap:6px;margin-right:10px}
+.dot{width:12px;height:12px;border-radius:50%}
+.dot.r{background:#f05050}.dot.y{background:#f0c040}.dot.g{background:#3ddc84}
+#app-title{color:var(--white);font-weight:700;font-size:14px;letter-spacing:.3px}
+#row-count{color:var(--dim);font-size:var(--fs-sm);margin-left:4px}
+.spacer{flex:1}
+.tbtn{
+  display:flex;align-items:center;gap:5px;
+  background:none;border:1px solid var(--border2);
+  color:var(--txt2);font-family:var(--font);font-size:var(--fs-sm);
+  cursor:pointer;padding:3px 10px;border-radius:4px;transition:all .15s;white-space:nowrap;
+}
+.tbtn:hover{color:var(--white);border-color:var(--accent);background:rgba(91,156,245,.1)}
+.tbtn.on{color:var(--accent);border-color:var(--accent);background:rgba(91,156,245,.12)}
+.tbtn .icon{font-style:normal;font-size:12px}
+
+/* ─── COLUMN HEADER ─── */
+#col-hdr{
+  flex:0 0 24px;display:grid;
+  grid-template-columns:var(--name-col,380px) var(--freq-col,88px) var(--temp-col,80px) var(--pwr-col,96px) var(--cum-col,100px) 1fr;
+  align-items:center;background:var(--bg3);border-bottom:1px solid var(--border);
+  padding:0 10px;
+}
+.ch{color:var(--yellow);font-weight:600;font-size:var(--fs-sm)}
+.ch.r{text-align:right;padding-right:10px}
+
+/* ─── MAIN AREA ─── */
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+
+/* ─── TREE PANEL ─── */
+#tree{flex:1;overflow-y:auto;overflow-x:hidden;min-height:0}
+#tree::-webkit-scrollbar{width:6px}
+#tree::-webkit-scrollbar-track{background:var(--bg)}
+#tree::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+#tree::-webkit-scrollbar-thumb:hover{background:var(--dim)}
+
+/* ─── SEARCH BAR ─── */
+#search-wrap{
+  flex:0 0 0;overflow:hidden;transition:flex .2s ease;background:var(--bg3);
+  border-bottom:0 solid var(--border);display:none;
+}
+#search-wrap.open{flex:0 0 36px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 12px;gap:8px}
+#search-input{
+  flex:1;background:none;border:none;outline:none;
+  color:var(--white);font-family:var(--font);font-size:var(--fs);
+}
+#search-input::placeholder{color:var(--dim)}
+.search-badge{color:var(--dim);font-size:var(--fs-sm)}
+
+/* ─── ROWS ─── */
+.row{
+  display:grid;
+  grid-template-columns:var(--name-col,380px) var(--freq-col,88px) var(--temp-col,80px) var(--pwr-col,96px) var(--cum-col,100px) 1fr;
+  align-items:center;height:var(--row-h);padding:0 10px;
+  cursor:pointer;border-bottom:1px solid transparent;
+  transition:background .07s;
+}
+.row:hover{background:rgba(255,255,255,.03)}
+.row.sel{background:var(--sel);border-color:rgba(91,156,245,.25)}
+.row.sec{background:var(--bg3);height:26px;border-bottom:1px solid var(--border)}
+.row.sec:hover{background:#1d2030}
+.row.hidden-row{display:none}
+
+.cell{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--fs)}
+.cell.r{text-align:right;padding-right:10px;font-size:var(--fs-sm);color:var(--txt2)}
+.cell.name{display:flex;align-items:center}
+
+.indent{display:inline-block;flex-shrink:0}
+.tog{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:14px;height:14px;color:var(--yellow2);cursor:pointer;
+  font-size:9px;flex-shrink:0;margin-right:3px;
+  border-radius:2px;transition:color .1s;
+}
+.tog:hover{color:var(--white);background:rgba(255,255,255,.07)}
+.tog-space{display:inline-block;width:14px;margin-right:3px;flex-shrink:0}
+
+/* name color classes */
+.cg{color:var(--green);font-weight:500}
+.cy{color:var(--yellow);font-weight:500}
+.co{color:var(--orange);font-weight:600}
+.cr{color:var(--red);font-weight:600}
+.cb{color:var(--blue);font-weight:500}
+.cc{color:var(--cyan);font-weight:500}
+.cw{color:var(--white);font-weight:700}
+.cd{color:var(--dim)}
+
+/* power value classes */
+.pg{color:var(--green);font-weight:600;font-size:var(--fs)}
+.py{color:var(--yellow);font-weight:600;font-size:var(--fs)}
+.po{color:var(--orange);font-weight:700;font-size:var(--fs)}
+.pr{color:var(--red);font-weight:700;font-size:var(--fs)}
+.pd{color:var(--dim);font-size:var(--fs)}
+.pbl{color:var(--blue);font-weight:600;font-size:var(--fs)}
+
+/* util bar */
+.ubar{font-size:9px;color:var(--green2);letter-spacing:-1.5px;margin-left:6px;opacity:.75}
+
+/* spark cell */
+.spcell{padding-right:4px;display:flex;align-items:center}
+.spcell canvas{display:block}
+
+/* ─── BOTTOM CHART ─── */
+#bot{flex:0 0 112px;border-top:1px solid var(--border);background:var(--bg2);display:flex;flex-direction:column}
+#bot-label{
+  padding:4px 12px;font-size:var(--fs-sm);
+  color:var(--dim);border-bottom:1px solid var(--border);
+  display:flex;gap:10px;align-items:center;
+}
+#pin-name{color:var(--cyan);font-weight:600}
+#pin-pw{color:var(--yellow);font-weight:600}
+#bot-wrap{flex:1;position:relative}
+#main-chart{width:100%;height:100%;display:block}
+
+/* ─── STATUS BAR ─── */
+#statusbar{
+  flex:0 0 26px;background:var(--bg2);border-top:1px solid var(--border);
+  display:flex;align-items:center;padding:0 12px;gap:14px;
+  font-size:var(--fs-sm);color:var(--dim);user-select:none;
+}
+.sk{color:var(--yellow);font-weight:600}
+.sleg{display:flex;gap:8px;margin-left:auto;align-items:center}
+.sdot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;vertical-align:middle}
+
+/* ═══════════════════════════════════════════════
+   ADVANCED OPTIONS PANEL (slide-in from right)
+═══════════════════════════════════════════════ */
+#adv-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;
+  opacity:0;pointer-events:none;transition:opacity .25s;
+}
+#adv-overlay.open{opacity:1;pointer-events:all}
+#adv-panel{
+  position:fixed;top:0;right:-400px;width:380px;height:100vh;
+  background:var(--bg2);border-left:1px solid var(--border2);
+  z-index:201;display:flex;flex-direction:column;
+  transition:right .28s cubic-bezier(.4,0,.2,1);
+  box-shadow:-12px 0 40px rgba(0,0,0,.6);
+}
+#adv-panel.open{right:0}
+
+#adv-hdr{
+  padding:14px 18px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+}
+#adv-hdr h2{font-family:var(--font-sans);font-size:15px;font-weight:600;color:var(--white)}
+#adv-close{
+  background:none;border:none;cursor:pointer;color:var(--dim);font-size:20px;
+  line-height:1;padding:2px;border-radius:3px;transition:color .15s;
+}
+#adv-close:hover{color:var(--red)}
+
+#adv-body{flex:1;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:20px}
+#adv-body::-webkit-scrollbar{width:5px}
+#adv-body::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+
+.adv-section h3{
+  font-family:var(--font-sans);font-size:11px;font-weight:600;
+  text-transform:uppercase;letter-spacing:.8px;
+  color:var(--accent);margin-bottom:10px;
+}
+.adv-row{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:10px;min-height:28px;
+}
+.adv-label{font-family:var(--font-sans);font-size:13px;color:var(--txt);font-weight:500}
+.adv-sub{font-family:var(--font-sans);font-size:11px;color:var(--dim);margin-top:2px}
+
+/* Toggle switch */
+.switch{position:relative;width:42px;height:22px;flex-shrink:0}
+.switch input{display:none}
+.switch .slider{
+  position:absolute;inset:0;background:var(--border2);border-radius:11px;
+  cursor:pointer;transition:background .2s;
+}
+.switch .slider::after{
+  content:'';position:absolute;width:16px;height:16px;border-radius:50%;
+  background:#fff;top:3px;left:3px;transition:transform .2s;
+}
+.switch input:checked+.slider{background:var(--accent)}
+.switch input:checked+.slider::after{transform:translateX(20px)}
+
+/* Select */
+.adv-select{
+  background:var(--bg3);border:1px solid var(--border2);color:var(--txt);
+  font-family:var(--font-sans);font-size:12px;padding:4px 8px;border-radius:4px;
+  cursor:pointer;outline:none;min-width:120px;
+}
+.adv-select:hover,.adv-select:focus{border-color:var(--accent)}
+
+/* Range slider */
+.adv-range{
+  -webkit-appearance:none;appearance:none;
+  width:120px;height:4px;background:var(--border2);border-radius:2px;outline:none;cursor:pointer;
+}
+.adv-range::-webkit-slider-thumb{
+  -webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+  background:var(--accent);cursor:pointer;
+}
+.range-val{font-family:var(--font-sans);font-size:12px;color:var(--accent);min-width:36px;text-align:right}
+
+/* Button group */
+.btn-group{display:flex;gap:4px}
+.bg-btn{
+  background:var(--bg3);border:1px solid var(--border2);color:var(--txt2);
+  font-family:var(--font-sans);font-size:12px;padding:4px 10px;
+  border-radius:4px;cursor:pointer;transition:all .15s;
+}
+.bg-btn:hover,.bg-btn.on{background:rgba(91,156,245,.15);border-color:var(--accent);color:var(--white)}
+
+/* Color swatch */
+.color-row{display:flex;gap:8px;flex-wrap:wrap}
+.cswatch{
+  width:22px;height:22px;border-radius:4px;cursor:pointer;
+  border:2px solid transparent;transition:border-color .15s;
+}
+.cswatch.sel-swatch{border-color:var(--white)}
+
+/* Export btn */
+.export-btn{
+  width:100%;padding:8px;border-radius:5px;border:1px solid var(--border2);
+  background:var(--bg3);color:var(--txt);font-family:var(--font-sans);
+  font-size:13px;cursor:pointer;text-align:left;display:flex;gap:8px;align-items:center;
+  font-weight:500;margin-bottom:6px;transition:all .15s;
+}
+.export-btn:hover{background:rgba(91,156,245,.1);border-color:var(--accent);color:var(--white)}
+.export-btn .icon{font-style:normal;font-size:16px}
+
+/* Filter chips */
+.chip-row{display:flex;gap:6px;flex-wrap:wrap}
+.chip{
+  padding:3px 10px;border-radius:20px;border:1px solid var(--border2);
+  background:var(--bg3);color:var(--txt2);font-family:var(--font-sans);
+  font-size:11px;cursor:pointer;transition:all .15s;font-weight:500;
+}
+.chip:hover,.chip.on{background:rgba(91,156,245,.15);border-color:var(--accent);color:var(--white)}
+
+/* ─── Separator ─── */
+.adv-sep{height:1px;background:var(--border);margin:4px 0}
+
+/* ─── TOOLTIP ─── */
+#tip{
+  position:fixed;background:var(--bg4);border:1px solid var(--border2);
+  color:var(--txt);font-size:var(--fs-sm);padding:7px 12px;border-radius:5px;
+  pointer-events:none;display:none;z-index:300;max-width:280px;line-height:1.6;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+}
+
+/* ─── ALERT TOAST ─── */
+#toast{
+  position:fixed;bottom:36px;left:50%;transform:translateX(-50%) translateY(20px);
+  background:var(--bg4);border:1px solid var(--border2);color:var(--white);
+  font-family:var(--font-sans);font-size:13px;padding:8px 18px;border-radius:6px;
+  opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:400;
+  box-shadow:0 6px 20px rgba(0,0,0,.5);
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- TOP BAR -->
+  <div id="topbar">
+    <div class="traffic"><div class="dot r"></div><div class="dot y"></div><div class="dot g"></div></div>
+    <span id="app-title">💻🔋 macpow</span>
+    <span id="row-count"></span>
+    <div class="spacer"></div>
+    <button class="tbtn" id="btn-search" title="Search rows (Ctrl+F)"><i class="icon">🔍</i> Search</button>
+    <button class="tbtn on" id="btn-interval"><i class="icon">⏱</i> 250ms</button>
+    <button class="tbtn" id="btn-avg"><i class="icon">〰</i> avg:0s</button>
+    <button class="tbtn" id="btn-expand"><i class="icon">＋</i> Expand all</button>
+    <button class="tbtn" id="btn-collapse"><i class="icon">－</i> Collapse</button>
+    <button class="tbtn" id="btn-reset"><i class="icon">↺</i> Reset</button>
+    <button class="tbtn on" id="btn-adv" title="Advanced Options"><i class="icon">⚙</i> Options</button>
+  </div>
+
+  <!-- SEARCH -->
+  <div id="search-wrap">
+    <span style="color:var(--dim);font-size:13px">🔍</span>
+    <input id="search-input" placeholder="Filter components… (Esc to close)" autocomplete="off" spellcheck="false"/>
+    <span class="search-badge" id="search-badge"></span>
+  </div>
+
+  <!-- COL HEADER -->
+  <div id="col-hdr">
+    <div class="ch">Component</div>
+    <div class="ch r">Freq</div>
+    <div class="ch r">Temp</div>
+    <div class="ch r">Power</div>
+    <div class="ch r">Cumulative</div>
+    <div class="ch" style="padding-left:8px">History</div>
+  </div>
+
+  <div id="main">
+    <!-- TREE -->
+    <div id="tree"></div>
+
+    <!-- BOTTOM CHART -->
+    <div id="bot">
+      <div id="bot-label">
+        <span>📌 Pinned:</span>
+        <span id="pin-name">CPU (18 cores)</span>
+        <span id="pin-pw"></span>
+        <span style="margin-left:auto;color:var(--dim);font-size:var(--fs-xs)">Press <kbd style="color:var(--yellow)">Space</kbd> to pin selected</span>
+      </div>
+      <div id="bot-wrap"><canvas id="main-chart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- STATUS BAR -->
+  <div id="statusbar">
+    <span><span class="sk">q</span> quit</span>
+    <span><span class="sk">r</span> reset</span>
+    <span><span class="sk">a</span> avg</span>
+    <span><span class="sk">l</span> interval</span>
+    <span><span class="sk">↑↓←→</span> navigate</span>
+    <span><span class="sk">Space</span> pin chart</span>
+    <span><span class="sk">Ctrl+F</span> search</span>
+    <div class="sleg">
+      <span><span class="sdot" style="background:var(--green)"></span><1W</span>
+      <span><span class="sdot" style="background:var(--yellow)"></span><5W</span>
+      <span><span class="sdot" style="background:var(--orange)"></span><10W</span>
+      <span><span class="sdot" style="background:var(--red)"></span>≥10W</span>
+    </div>
+  </div>
+</div>
+
+<!-- ADVANCED OPTIONS PANEL -->
+<div id="adv-overlay"></div>
+<div id="adv-panel">
+  <div id="adv-hdr">
+    <h2>⚙ Advanced Options</h2>
+    <button id="adv-close">✕</button>
+  </div>
+  <div id="adv-body">
+
+    <!-- DISPLAY -->
+    <div class="adv-section">
+      <h3>Display</h3>
+      <div class="adv-row">
+        <div><div class="adv-label">Font Size</div></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="range" class="adv-range" id="opt-fontsize" min="10" max="16" step="0.5" value="13"/>
+          <span class="range-val" id="opt-fontsize-val">13px</span>
+        </div>
+      </div>
+      <div class="adv-row">
+        <div><div class="adv-label">Row Height</div></div>
+        <div class="btn-group">
+          <button class="bg-btn" id="rh-compact">Compact</button>
+          <button class="bg-btn on" id="rh-normal">Normal</button>
+          <button class="bg-btn" id="rh-loose">Loose</button>
+        </div>
+      </div>
+      <div class="adv-row">
+        <div><div class="adv-label">Theme Accent</div></div>
+        <div class="color-row" id="color-swatches">
+          <div class="cswatch sel-swatch" style="background:#5b9cf5" data-c="#5b9cf5"></div>
+          <div class="cswatch" style="background:#35d87a" data-c="#35d87a"></div>
+          <div class="cswatch" style="background:#f5c542" data-c="#f5c542"></div>
+          <div class="cswatch" style="background:#f07830" data-c="#f07830"></div>
+          <div class="cswatch" style="background:#a076f0" data-c="#a076f0"></div>
+          <div class="cswatch" style="background:#38c8d5" data-c="#38c8d5"></div>
+        </div>
+      </div>
+      <div class="adv-row">
+        <div><div class="adv-label">Background Intensity</div></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="range" class="adv-range" id="opt-bgintensity" min="1" max="5" step="1" value="3"/>
+          <span class="range-val" id="opt-bgintensity-val">3</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="adv-sep"></div>
+
+    <!-- MEASUREMENT -->
+    <div class="adv-section">
+      <h3>Measurement</h3>
+      <div class="adv-row">
+        <div><div class="adv-label">Refresh Interval</div></div>
+        <select class="adv-select" id="opt-interval">
+          <option value="250">250 ms (fast)</option>
+          <option value="500">500 ms</option>
+          <option value="1000">1 s</option>
+          <option value="2000">2 s (slow)</option>
+        </select>
+      </div>
+      <div class="adv-row">
+        <div><div class="adv-label">Smoothing (SMA)</div></div>
+        <div class="btn-group">
+          <button class="bg-btn on" id="sma-0">0s</button>
+          <button class="bg-btn" id="sma-5">5s</button>
+          <button class="bg-btn" id="sma-10">10s</button>
+        </div>
+      </div>
+      <div class="adv-row">
+        <div><div class="adv-label">Temperature Unit</div></div>
+        <div class="btn-group">
+          <button class="bg-btn on" id="tu-c">°C</button>
+          <button class="bg-btn" id="tu-f">°F</button>
+        </div>
+      </div>
+      <div class="adv-row">
+        <div><div class="adv-label">Power Prefix</div></div>
+        <div class="btn-group">
+          <button class="bg-btn on" id="pp-watts">Watts</button>
+          <button class="bg-btn" id="pp-mw">mW</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="adv-sep"></div>
+
+    <!-- FILTERS -->
+    <div class="adv-section">
+      <h3>Filters</h3>
+      <div class="adv-row" style="flex-direction:column;align-items:flex-start;gap:8px">
+        <div class="adv-label">Show only power level</div>
+        <div class="chip-row">
+          <div class="chip on" id="flt-all">All</div>
+          <div class="chip" id="flt-green" style="color:var(--green)">●  &lt;1W</div>
+          <div class="chip" id="flt-yellow" style="color:var(--yellow)">●  1–5W</div>
+          <div class="chip" id="flt-orange" style="color:var(--orange)">●  5–10W</div>
+          <div class="chip" id="flt-red" style="color:var(--red)">●  ≥10W</div>
+        </div>
+      </div>
+      <div class="adv-row">
+        <div><div class="adv-label">Min power threshold</div><div class="adv-sub">Hide rows below this wattage</div></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="range" class="adv-range" id="opt-minpwr" min="0" max="5" step="0.1" value="0"/>
+          <span class="range-val" id="opt-minpwr-val">0 W</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="adv-sep"></div>
+
+    <!-- COLUMNS -->
+    <div class="adv-section">
+      <h3>Visible Columns</h3>
+      <div class="adv-row">
+        <div class="adv-label">Frequency</div>
+        <label class="switch"><input type="checkbox" id="col-freq" checked/><span class="slider"></span></label>
+      </div>
+      <div class="adv-row">
+        <div class="adv-label">Temperature</div>
+        <label class="switch"><input type="checkbox" id="col-temp" checked/><span class="slider"></span></label>
+      </div>
+      <div class="adv-row">
+        <div class="adv-label">Cumulative Energy</div>
+        <label class="switch"><input type="checkbox" id="col-cum" checked/><span class="slider"></span></label>
+      </div>
+      <div class="adv-row">
+        <div class="adv-label">History Sparklines</div>
+        <label class="switch"><input type="checkbox" id="col-spark" checked/><span class="slider"></span></label>
+      </div>
+      <div class="adv-row">
+        <div class="adv-label">Util Bars (CPU cores)</div>
+        <label class="switch"><input type="checkbox" id="col-util" checked/><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="adv-sep"></div>
+
+    <!-- CHART -->
+    <div class="adv-section">
+      <h3>Bottom Chart</h3>
+      <div class="adv-row">
+        <div><div class="adv-label">Chart Height</div></div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="range" class="adv-range" id="opt-charth" min="60" max="220" step="10" value="112"/>
+          <span class="range-val" id="opt-charth-val">112px</span>
+        </div>
+      </div>
+      <div class="adv-row">
+        <div class="adv-label">Auto-pin top consumer</div>
+        <label class="switch"><input type="checkbox" id="opt-autopin"/><span class="slider"></span></label>
+      </div>
+      <div class="adv-row">
+        <div class="adv-label">Animate chart bars</div>
+        <label class="switch"><input type="checkbox" id="opt-animate" checked/><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="adv-sep"></div>
+
+    <!-- EXPORT -->
+    <div class="adv-section">
+      <h3>Export</h3>
+      <button class="export-btn" id="exp-json"><i class="icon">📄</i> Export as JSON (current snapshot)</button>
+      <button class="export-btn" id="exp-csv"><i class="icon">📊</i> Export as CSV</button>
+      <button class="export-btn" id="exp-copy"><i class="icon">📋</i> Copy JSON to clipboard</button>
+    </div>
+
+    <div class="adv-sep"></div>
+
+    <!-- ABOUT -->
+    <div class="adv-section">
+      <h3>About</h3>
+      <div style="font-family:var(--font-sans);font-size:12px;color:var(--txt2);line-height:1.7">
+        <p>Web dashboard inspired by <strong style="color:var(--white)">macpow</strong> — real-time power tree TUI for Apple Silicon.</p>
+        <p style="margin-top:6px">Source: <a href="https://github.com/k06a/macpow" target="_blank" style="color:var(--accent)">github.com/k06a/macpow</a></p>
+        <p style="margin-top:4px;color:var(--dim)">Data shown is simulated for demo purposes.</p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- TOOLTIP -->
+<div id="tip"></div>
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script>
+/* ════════════════════════════════════════════════════════
+   UTILS
+════════════════════════════════════════════════════════ */
+const rand = (lo,hi) => Math.random()*(hi-lo)+lo;
+const clamp = (v,lo,hi) => Math.min(Math.max(v,lo),hi);
+const fmtW = (w,dec=3) => (Math.abs(w)<0.0001?'0.000 W':(Math.abs(w)).toFixed(dec)+' W');
+const fmtMW = (w) => (Math.abs(w)*1000).toFixed(1)+' mW';
+const fmtMHz = (v) => v?Math.round(v)+' MHz':'';
+const fmtC = (v) => v?Math.round(v)+'°C':'';
+const fmtF = (v) => v?Math.round(v*9/5+32)+'°F':'';
+const fmtMWh = (v) => (v*1000).toFixed(2)+' mWh';
+let showF = false; // temp unit
+let showMW = false; // power unit
+let minPwrFilter = 0;
+let pwrLevelFilter = 'all'; // all|green|yellow|orange|red
+let showUtil = true;
+let showSpark = true;
+let animChart = true;
+let autoPinTop = false;
+
+const HIST = 80;
+function mkHist(v=0){return Array(HIST).fill(v)}
+function push(arr,v){arr.push(v);if(arr.length>HIST)arr.shift()}
+
+function utilBar(pct,len=10){
+  const f=Math.round(clamp(pct,0,100)/100*len);
+  return '▓'.repeat(f)+'░'.repeat(len-f);
+}
+
+function pwClass(w){
+  if(w<0)return 'pbl';
+  if(w<0.001)return 'pd';
+  if(w<1)return 'pg';
+  if(w<5)return 'py';
+  if(w<10)return 'po';
+  return 'pr';
+}
+function nameClass(w){
+  if(w<0.001)return 'cd';
+  if(w<1)return 'cg';
+  if(w<5)return 'cy';
+  if(w<10)return 'co';
+  return 'cr';
+}
+function sparkColor(w){
+  if(w>=10)return '#f03858';
+  if(w>=5) return '#f07830';
+  if(w>=1) return '#f5c542';
+  return '#35d87a';
+}
+function pwrLevelOf(w){
+  if(w<1)return 'green';
+  if(w<5)return 'yellow';
+  if(w<10)return 'orange';
+  return 'red';
+}
+function passFilter(node){
+  if(minPwrFilter>0 && node.power < minPwrFilter && !node.children?.length) return false;
+  if(pwrLevelFilter!=='all' && !node.children?.length && pwrLevelOf(node.power)!==pwrLevelFilter) return false;
+  return true;
+}
+
+/* ════════════════════════════════════════════════════════
+   DATA MODEL
+════════════════════════════════════════════════════════ */
+let selectedId='cpu', pinnedId='cpu';
+
+function N(id,label,opts={}){
+  return {
+    id,label,
+    indent:opts.indent??0,
+    children:opts.children??[],
+    collapsed:opts.collapsed??false,
+    power:opts.pw??0,
+    freq:opts.freq??null,
+    temp:opts.temp??null,
+    cumulative:0,
+    hist:mkHist(opts.pw??0),
+    defColor:opts.defColor??null,
+    prefix:opts.prefix??'',
+    extra:opts.extra??'',
+    isSec:opts.isSec??false,
+    noSpark:opts.noSpark??false,
+    _canvas:null,
+  };
+}
+
+const tree=[
+  N('battery','Battery 72% (4h 31m remaining, 13 cycles, 78.1 Wh)',{isSec:true,indent:0,pw:-9.426,temp:34,defColor:'cr',
+    children:[
+      N('ap-case','AirPods 4 Case  [85%]',{indent:1,defColor:'cd',noSpark:true}),
+      N('ap-r','AirPods 4 (Right)  [100%]',{indent:1,defColor:'cd',noSpark:true}),
+      N('ap-l','AirPods 4 (Left)  [100%, charged]',{indent:1,defColor:'cd',noSpark:true}),
+    ]
+  }),
+  N('mac','Apple M5 Max (Mac17,7)',{isSec:true,indent:0,pw:9.426,defColor:'cr',
+    children:[
+      N('soc','SoC',{indent:1,pw:4.898,defColor:'co',
+        children:[
+          N('cpu','CPU (18 cores, 15%)',{indent:2,pw:2.357,temp:49,freq:2845,defColor:'co',
+            children:[
+              N('ecores','E-Cores (12 cores, 5%)',{indent:3,pw:1.031,temp:49,freq:1556,defColor:'cy',
+                children:[
+                  N('pacc0','PACC_0  ( 73%)',{indent:4,pw:0.256,temp:49,defColor:'cy',extra:utilBar(73)}),
+                  N('pacc1','PACC_1  ( 70%)',{indent:4,pw:0.140,temp:49,defColor:'cy',extra:utilBar(70)}),
+                  N('pacc2','PACC_2  ( 32%)',{indent:4,pw:0.081,temp:49,defColor:'cg',extra:utilBar(32)}),
+                  N('pacc3','PACC_3  ( 21%)',{indent:4,pw:0.050,temp:49,defColor:'cg',extra:utilBar(21)}),
+                  N('pacc4','PACC_4  ( 16%)',{indent:4,pw:0.089,temp:48,defColor:'cg',extra:utilBar(16)}),
+                  N('pacc5','PACC_5  (  6%)',{indent:4,pw:0.043,temp:48,defColor:'cg',extra:utilBar(6)}),
+                ]
+              }),
+              N('pcores','P-Cores (6 cores, 36%)',{indent:3,pw:1.326,temp:49,freq:2845,defColor:'co',
+                children:[
+                  N('pc0','Core 0  ( 91%)',{indent:4,pw:0.42,temp:50,defColor:'cy',extra:utilBar(91)}),
+                  N('pc1','Core 1  ( 84%)',{indent:4,pw:0.38,temp:50,defColor:'cy',extra:utilBar(84)}),
+                  N('pc2','Core 2  ( 63%)',{indent:4,pw:0.29,temp:49,defColor:'cy',extra:utilBar(63)}),
+                  N('pc3','Core 3  ( 48%)',{indent:4,pw:0.22,temp:48,defColor:'cg',extra:utilBar(48)}),
+                  N('pc4','Core 4  ( 31%)',{indent:4,pw:0.11,temp:48,defColor:'cg',extra:utilBar(31)}),
+                  N('pc5','Core 5  ( 22%)',{indent:4,pw:0.08,temp:47,defColor:'cg',extra:utilBar(22)}),
+                ]
+              }),
+            ]
+          }),
+          N('gpu','GPU (40 cores, 10%)',{indent:2,pw:0.146,temp:48,freq:732,defColor:'cg'}),
+          N('ane','ANE',{indent:2,pw:0.000,temp:44,defColor:'cd'}),
+          N('dram','DRAM (105.6/128 GB)',{indent:2,pw:0.481,temp:48,defColor:'cg'}),
+          N('gpusram','GPU SRAM (SLC)',{indent:2,pw:0.000,defColor:'cd'}),
+          N('mediaeng','Media Engine',{indent:2,pw:0.012,defColor:'cg'}),
+          N('camera','Camera (ISP)',{indent:2,pw:0.008,defColor:'cg'}),
+          N('fabric','Fabric',{indent:2,pw:1.791,defColor:'cy'}),
+        ]
+      }),
+      N('ssd','SSD (APPLE SSD AP8192Z, Apple Fabric)',{indent:1,pw:0.031,temp:33,prefix:'≈',defColor:'cc',
+        children:[
+          N('ssd-ctrl','Controller',{indent:2,temp:33,defColor:'cd',noSpark:true}),
+          N('ssd-nand','NAND Flash',{indent:2,temp:48,defColor:'cb',
+            children:[
+              N('ssd-r','Read',{indent:3,extra:'0 B/s',defColor:'cd'}),
+              N('ssd-w','Write',{indent:3,extra:'642.5 KB/s',defColor:'cb'}),
+            ]
+          }),
+        ]
+      }),
+      N('display','Display (31% brightness, 500/1600 nits)',{indent:1,pw:0.452,temp:31,defColor:'cy'}),
+      N('keyboard','Keyboard (5% brightness)',{indent:1,pw:0.025,prefix:'≈',defColor:'cg'}),
+      N('trackpad','Trackpad',{indent:1,pw:0.000,temp:45,defColor:'cd'}),
+      N('audio','Audio (off)',{indent:1,pw:0.000,prefix:'≈',defColor:'cd'}),
+      N('fans','Fans',{indent:1,pw:0.059,prefix:'≈',defColor:'cg',
+        children:[
+          N('fan0','Fan 0 (2316/7826 RPM)',{indent:2,pw:0.026,prefix:'≈',defColor:'cg'}),
+          N('fan1','Fan 1 (2502/7826 RPM)',{indent:2,pw:0.033,prefix:'≈',defColor:'cg'}),
+        ]
+      }),
+      N('periph','Peripherals',{indent:1,pw:0.058,prefix:'≈',defColor:'cg',
+        children:[
+          N('tb','Thunderbolt/PCIe',{indent:2,pw:0.000,defColor:'cd'}),
+          N('eth','Ethernet (en3)',{indent:2,pw:0.000,defColor:'cd'}),
+          N('wifi','WiFi (en0, −52 dBm, 802.11ax, ch153 5GHz)',{indent:2,pw:0.028,defColor:'cg',
+            children:[
+              N('wifi-dl','↓ Download',{indent:3,extra:'35.6 KB/s',defColor:'cb'}),
+              N('wifi-ul','↑ Upload',{indent:3,extra:'15.8 KB/s',defColor:'cb'}),
+            ]
+          }),
+          N('bt','Bluetooth (3 devices)',{indent:2,pw:0.030,prefix:'≈',defColor:'cg'}),
+          N('usb','USB (no devices)',{indent:2,pw:0.000,defColor:'cd'}),
+        ]
+      }),
+    ]
+  }),
+  N('software','Software  —  top 10 by energy',{isSec:true,indent:0,pw:0.0953,defColor:'cr',
+    children:[
+      N('p-preview','Preview  (pid 44672,  449.3 MB)',{indent:1,pw:0.0002,defColor:'cg'}),
+      N('p-cursor','Cursor  (pid 67669,  1.22 GB)',{indent:1,pw:0.0004,defColor:'cg',
+        children:[
+          N('p-cread','Disk Read',{indent:2,extra:'0 B/s',defColor:'cd'}),
+          N('p-cwrite','Disk Write',{indent:2,extra:'79.2 KB/s',defColor:'cb'}),
+        ]
+      }),
+      N('p-macpow','macpow  (pid 10342,  12.6 MB)',{indent:1,pw:0.0036,defColor:'cg'}),
+      N('p-paste','Paste  (pid 5044,  299.8 MB)',{indent:1,pw:0.0006,defColor:'cg'}),
+      N('p-mail','Mail  (pid 92428,  223.0 MB)',{indent:1,pw:0.0001,defColor:'cg'}),
+      N('p-cursor2','CursorUIViewService  (pid 1271,  23.6 MB)',{indent:1,pw:0.0003,defColor:'cg'}),
+      N('p-sharing','Screen Sharing  (pid 62195,  236.5 MB)',{indent:1,pw:0.0003,defColor:'cg'}),
+    ]
+  }),
+];
+
+/* ════════════════════════════════════════════════════════
+   SIMULATION
+════════════════════════════════════════════════════════ */
+const SIM={
+  cpu:{base:2.357,noise:0.5},ecores:{base:1.031,noise:0.2},pcores:{base:1.326,noise:0.3},
+  gpu:{base:0.146,noise:0.1},ane:{base:0,noise:0},dram:{base:0.481,noise:0.15},
+  fabric:{base:1.791,noise:0.3},soc:{base:4.898,noise:0.6},mac:{base:9.426,noise:0.8},
+  battery:{base:9.426,noise:0.8},display:{base:0.452,noise:0.05},keyboard:{base:0.025,noise:0.003},
+  fans:{base:0.059,noise:0.01},fan0:{base:0.026,noise:0.005},fan1:{base:0.033,noise:0.005},
+  periph:{base:0.058,noise:0.01},wifi:{base:0.028,noise:0.008},bt:{base:0.030,noise:0.003},
+  ssd:{base:0.031,noise:0.01},software:{base:0.0953,noise:0.02},
+  'p-macpow':{base:0.0036,noise:0.001},'p-cursor':{base:0.0004,noise:0.0002},
+  'p-preview':{base:0.0002,noise:0.0001},'p-paste':{base:0.0006,noise:0.0001},
+};
+
+let coreU={e:[73,70,32,21,16,6],p:[91,84,63,48,31,22]};
+let cpuF=2845,eF=1556,gpuF=732;
+let totalElapsed=0;
+
+function allNodes(nodes,out=[]){
+  for(const n of nodes){out.push(n);allNodes(n.children??[],out);}
+  return out;
+}
+const byId=()=>{const m={};for(const n of allNodes(tree))m[n.id]=n;return m;};
+
+function simTick(dt){
+  totalElapsed+=dt;
+  coreU.e=coreU.e.map(u=>clamp(u+rand(-5,5),0,100));
+  coreU.p=coreU.p.map(u=>clamp(u+rand(-8,8),0,100));
+  cpuF=clamp(cpuF+rand(-120,120),800,4500);
+  eF=clamp(eF+rand(-80,80),600,2400);
+  gpuF=clamp(gpuF+rand(-60,60),200,1400);
+
+  const map=byId();
+  for(const n of allNodes(tree)){
+    const sp=SIM[n.id];
+    if(sp){
+      const delta=rand(-sp.noise,sp.noise);
+      n.power=Math.max(0,n.power+delta*0.3+(sp.base-n.power)*0.05);
+      if(n.id==='battery') n.power=-Math.abs(n.power);
+    }
+    n.cumulative+=Math.abs(n.power)*dt;
+    push(n.hist,Math.abs(n.power));
+  }
+
+  // Per-core updates
+  const eIds=['pacc0','pacc1','pacc2','pacc3','pacc4','pacc5'];
+  const pIds=['pc0','pc1','pc2','pc3','pc4','pc5'];
+  eIds.forEach((id,i)=>{
+    const n=map[id];if(!n)return;
+    const u=coreU.e[i];
+    n.extra=utilBar(Math.round(u));
+    n.label=n.label.replace(/\(\s*\d+%\s*\)/,`(${String(Math.round(u)).padStart(3)}%)`);
+    n.temp=clamp((n.temp??48)+rand(-1,1),40,65);
+    n.power=u/100*0.35+rand(0,0.05); push(n.hist,n.power);
+  });
+  pIds.forEach((id,i)=>{
+    const n=map[id];if(!n)return;
+    const u=coreU.p[i];
+    n.extra=utilBar(Math.round(u));
+    n.label=n.label.replace(/\(\s*\d+%\s*\)/,`(${String(Math.round(u)).padStart(3)}%)`);
+    n.temp=clamp((n.temp??49)+rand(-1,1),40,75);
+    n.power=u/100*0.5+rand(0,0.05); push(n.hist,n.power);
+  });
+
+  const cpuUtil=Math.round((coreU.p.reduce((a,b)=>a+b,0)/6+coreU.e.reduce((a,b)=>a+b,0)/6)/2);
+  if(map['cpu']){map['cpu'].label=`CPU (18 cores, ${cpuUtil}%)`;map['cpu'].freq=Math.round(cpuF);map['cpu'].temp=clamp((map['cpu'].temp??49)+rand(-1,1),40,78);}
+  if(map['ecores']){map['ecores'].freq=Math.round(eF);map['ecores'].temp=clamp((map['ecores'].temp??49)+rand(-1,1),40,70);}
+  if(map['pcores']){map['pcores'].freq=Math.round(cpuF);map['pcores'].temp=clamp((map['pcores'].temp??49)+rand(-1,1),40,78);}
+  const gpuU=Math.round(rand(5,35));
+  if(map['gpu']){map['gpu'].label=`GPU (40 cores, ${gpuU}%)`;map['gpu'].freq=Math.round(gpuF);map['gpu'].temp=clamp((map['gpu'].temp??48)+rand(-1,1),35,82);}
+  if(map['battery']){map['battery'].temp=clamp((map['battery'].temp??34)+rand(-0.3,0.3),28,42);}
+
+  const dlR=rand(10,180),ulR=rand(5,60);
+  if(map['wifi-dl'])map['wifi-dl'].extra=dlR.toFixed(1)+' KB/s';
+  if(map['wifi-ul'])map['wifi-ul'].extra=ulR.toFixed(1)+' KB/s';
+  const ssdW=rand(0,900);
+  if(map['ssd-w'])map['ssd-w'].extra=(ssdW<10?'0 B/s':ssdW.toFixed(1)+' KB/s');
+  const diskW=rand(0,130);
+  if(map['p-cwrite'])map['p-cwrite'].extra=(diskW<5?'0 B/s':diskW.toFixed(1)+' KB/s');
+
+  // auto-pin
+  if(autoPinTop){
+    let topId='cpu',topPw=0;
+    for(const n of allNodes(tree)){if(n.power>topPw){topPw=n.power;topId=n.id;}}
+    pinnedId=topId;
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   RENDERING
+════════════════════════════════════════════════════════ */
+const treeEl=document.getElementById('tree');
+let domMap={}, allRows=[];
+let searchTerm='';
+
+function flatVisible(nodes,out=[]){
+  for(const n of nodes){
+    if(searchTerm && !n.label.toLowerCase().includes(searchTerm) &&
+       !n.children?.some(c=>c.label.toLowerCase().includes(searchTerm))) continue;
+    out.push(n);
+    if(!n.collapsed && n.children?.length) flatVisible(n.children,out);
+  }
+  return out;
+}
+
+function buildDOM(){
+  treeEl.innerHTML='';
+  domMap={};
+  allRows=flatVisible(tree);
+  for(const n of allRows){
+    const el=makeRow(n);
+    treeEl.appendChild(el);
+    domMap[n.id]=el;
+    if(!n.noSpark && showSpark){
+      const sc=el.querySelector('.spcell');
+      if(sc){
+        const cv=document.createElement('canvas');
+        cv.width=160;cv.height=20;
+        cv.style.cssText='width:160px;height:20px;display:block';
+        sc.appendChild(cv);
+        n._canvas=cv;
+      }
+    } else { n._canvas=null; }
+  }
+  document.getElementById('row-count').textContent=`(${allRows.length})`;
+  updateSearchBadge();
+}
+
+function makeRow(n){
+  const div=document.createElement('div');
+  div.className='row'+(n.isSec?' sec':'')+(n.id===selectedId?' sel':'');
+  div.dataset.id=n.id;
+  div.innerHTML=rowHTML(n);
+  div.addEventListener('click',()=>selectRow(n.id));
+  div.addEventListener('dblclick',()=>{if(n.children?.length)toggleNode(n.id);});
+  return div;
+}
+
+function rowHTML(n){
+  const pad='&nbsp;&nbsp;'.repeat(n.indent);
+  const hasC=n.children?.length>0;
+  const togHTML=hasC
+    ?`<span class="tog" onclick="event.stopPropagation();toggleNode('${n.id}')">${n.collapsed?'▶':'▼'}</span>`
+    :'<span class="tog-space"></span>';
+
+  const nc=n.defColor || nameClass(Math.abs(n.power));
+  const extraHTML=showUtil&&n.extra?`<span class="ubar">${n.extra}</span>`:'';
+  const nameHTML=`${pad}${togHTML}<span class="${nc}">${n.label}</span>${extraHTML}`;
+
+  const pw=n.power;
+  const pwC=pwClass(pw);
+  const pwStr=showMW?fmtMW(pw):(n.prefix||'')+fmtW(pw);
+  const freqStr=fmtMHz(n.freq);
+  const tempStr=(showF?fmtF:fmtC)(n.temp);
+  const cumStr=n.cumulative>0.001?fmtMWh(n.cumulative):'';
+
+  return `
+    <div class="cell name">${nameHTML}</div>
+    <div class="cell r" id="fr-${n.id}">${freqStr}</div>
+    <div class="cell r" style="color:var(--cyan)" id="t-${n.id}">${tempStr}</div>
+    <div class="cell r pw ${pwC}" id="pw-${n.id}">${pwStr}</div>
+    <div class="cell r" style="color:var(--dim)" id="cm-${n.id}">${cumStr}</div>
+    <div class="cell spcell" id="sp-${n.id}"></div>
+  `;
+}
+
+function updateDOM(){
+  const nowVis=flatVisible(tree);
+  const structChanged=nowVis.length!==allRows.length||nowVis.some((n,i)=>n.id!==allRows[i]?.id);
+  if(structChanged){buildDOM();return;}
+  allRows=nowVis;
+
+  for(const n of allRows){
+    const row=domMap[n.id];if(!row)continue;
+    row.className='row'+(n.isSec?' sec':'')+(n.id===selectedId?' sel':'');
+
+    const pw=n.power;
+    const pwC=pwClass(pw);
+    const pwStr=showMW?fmtMW(pw):(n.prefix||'')+fmtW(pw);
+    const el_pw=document.getElementById('pw-'+n.id);
+    if(el_pw){el_pw.className=`cell r pw ${pwC}`;el_pw.textContent=pwStr;}
+    const el_fr=document.getElementById('fr-'+n.id);
+    if(el_fr)el_fr.textContent=fmtMHz(n.freq);
+    const el_t=document.getElementById('t-'+n.id);
+    if(el_t)el_t.textContent=(showF?fmtF:fmtC)(n.temp);
+    const el_cm=document.getElementById('cm-'+n.id);
+    if(el_cm)el_cm.textContent=n.cumulative>0.001?fmtMWh(n.cumulative):'';
+
+    // util bar via name cell
+    const ubar=row.querySelector('.ubar');
+    if(ubar&&showUtil)ubar.textContent=n.extra;
+    else if(ubar&&!showUtil)ubar.style.display='none';
+    else if(!ubar&&showUtil&&n.extra){
+      // re-append
+    }
+
+    // toggle arrow
+    const tog=row.querySelector('.tog');
+    if(tog&&n.children?.length) tog.textContent=n.collapsed?'▶':'▼';
+
+    if(n._canvas&&showSpark)drawSpark(n._canvas,n.hist,sparkColor(n.power));
+  }
+  document.getElementById('row-count').textContent=`(${allRows.length})`;
+}
+
+function drawSpark(cv,hist,col){
+  if(!cv)return;
+  const ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  const max=Math.max(...hist,0.001);
+  const bw=Math.floor(W/hist.length);
+  hist.forEach((v,i)=>{
+    const h=Math.max(1,Math.round((v/max)*(H-2)));
+    const c=v>=10?'#f03858':v>=5?'#f07830':v>=1?'#f5c542':'#35d87a';
+    ctx.fillStyle=c;ctx.globalAlpha=.88;
+    ctx.fillRect(i*bw,H-h,Math.max(1,bw-1),h);
+  });
+  ctx.globalAlpha=1;
+}
+
+/* ────────── MAIN BOTTOM CHART ────────── */
+const mainCV=document.getElementById('main-chart');
+const mainCTX=mainCV.getContext('2d');
+
+function drawMainChart(){
+  const map=byId();
+  const n=map[pinnedId];if(!n)return;
+  document.getElementById('pin-name').textContent=n.label.replace(/[▼▶]\s*/,'');
+  document.getElementById('pin-pw').textContent=(n.prefix||'')+fmtW(Math.abs(n.power));
+  const W=mainCV.width,H=mainCV.height;
+  mainCTX.clearRect(0,0,W,H);
+
+  // grid
+  mainCTX.strokeStyle='#252835';mainCTX.lineWidth=1;
+  [.25,.5,.75,.9].forEach(f=>{
+    const y=Math.round(H*(1-f));
+    mainCTX.beginPath();mainCTX.moveTo(0,y);mainCTX.lineTo(W,y);mainCTX.stroke();
+  });
+
+  const hist=n.hist;
+  const max=Math.max(...hist,0.001);
+  const bw=W/hist.length;
+  hist.forEach((v,i)=>{
+    const h=Math.max(1,(v/max)*(H-6));
+    const c=v>=10?'#f03858':v>=5?'#f07830':v>=1?'#f5c542':'#35d87a';
+    mainCTX.fillStyle=c;mainCTX.globalAlpha=animChart?.88:1;
+    mainCTX.fillRect(Math.round(i*bw)+1,H-Math.round(h),Math.max(1,Math.round(bw)-1),Math.round(h));
+  });
+  mainCTX.globalAlpha=1;
+  mainCTX.fillStyle='#5a6070';mainCTX.font='10px JetBrains Mono,monospace';
+  mainCTX.fillText(max.toFixed(3)+'W',6,13);
+  mainCTX.fillText('0W',6,H-3);
+}
+
+function resizeChart(){
+  const w=document.getElementById('bot-wrap');
+  mainCV.width=w.clientWidth;mainCV.height=w.clientHeight;
+}
+
+/* ════════════════════════════════════════════════════════
+   INTERACTIONS
+════════════════════════════════════════════════════════ */
+window.toggleNode=function(id){
+  const n=allNodes(tree).find(x=>x.id===id);
+  if(n){n.collapsed=!n.collapsed;buildDOM();}
+};
+
+function selectRow(id){selectedId=id;updateDOM();}
+
+document.getElementById('btn-expand').addEventListener('click',()=>{allNodes(tree).forEach(n=>n.collapsed=false);buildDOM();});
+document.getElementById('btn-collapse').addEventListener('click',()=>{allNodes(tree).forEach(n=>{if(n.children?.length)n.collapsed=true;});buildDOM();});
+document.getElementById('btn-reset').addEventListener('click',()=>{allNodes(tree).forEach(n=>{n.cumulative=0;n.hist=mkHist(0);});totalElapsed=0;showToast('All totals reset');});
+
+let intervalMs=250;
+const intervals=[250,500,1000,2000];
+let intervalIdx=0;
+document.getElementById('btn-interval').addEventListener('click',()=>{
+  intervalIdx=(intervalIdx+1)%intervals.length;
+  intervalMs=intervals[intervalIdx];
+  document.getElementById('btn-interval').textContent='⏱ '+intervalMs+'ms';
+  document.getElementById('opt-interval').value=String(intervalMs);
+});
+
+let smaWindow=0;
+document.getElementById('btn-avg').addEventListener('click',()=>{
+  smaWindow=smaWindow===0?5:smaWindow===5?10:0;
+  document.getElementById('btn-avg').textContent='〰 avg:'+smaWindow+'s';
+  ['sma-0','sma-5','sma-10'].forEach(id=>document.getElementById(id).classList.toggle('on',id==='sma-'+smaWindow));
+});
+
+/* Search */
+const searchWrap=document.getElementById('search-wrap');
+const searchInput=document.getElementById('search-input');
+document.getElementById('btn-search').addEventListener('click',toggleSearch);
+function toggleSearch(){
+  const open=searchWrap.classList.toggle('open');
+  document.getElementById('btn-search').classList.toggle('on',open);
+  if(open)searchInput.focus();
+  else{searchTerm='';searchInput.value='';buildDOM();}
+}
+searchInput.addEventListener('input',()=>{
+  searchTerm=searchInput.value.toLowerCase().trim();
+  buildDOM();
+});
+function updateSearchBadge(){
+  const b=document.getElementById('search-badge');
+  b.textContent=searchTerm?`${allRows.length} match${allRows.length!==1?'es':''}  ·  Esc to clear`:'';
+}
+
+/* Keyboard */
+document.addEventListener('keydown',e=>{
+  if(e.target===searchInput){
+    if(e.key==='Escape'){searchTerm='';searchInput.value='';searchWrap.classList.remove('open');document.getElementById('btn-search').classList.remove('on');buildDOM();}
+    return;
+  }
+  if(e.ctrlKey&&e.key==='f'){e.preventDefault();toggleSearch();return;}
+  if(e.key==='q'||e.key==='Escape')return;
+  if(e.key===' '){e.preventDefault();pinnedId=selectedId;showToast('Pinned: '+selectedId);return;}
+  if(e.key==='r'){allNodes(tree).forEach(n=>{n.cumulative=0;n.hist=mkHist(0);});totalElapsed=0;showToast('Reset');return;}
+  if(e.key==='+'||e.key==='='){allNodes(tree).forEach(n=>n.collapsed=false);buildDOM();return;}
+  if(e.key==='-'){allNodes(tree).forEach(n=>{if(n.children?.length)n.collapsed=true;});buildDOM();return;}
+
+  const idx=allRows.findIndex(n=>n.id===selectedId);
+  if(e.key==='ArrowDown'&&idx<allRows.length-1){selectedId=allRows[idx+1].id;updateDOM();scrollSel();}
+  if(e.key==='ArrowUp'&&idx>0){selectedId=allRows[idx-1].id;updateDOM();scrollSel();}
+  if(e.key==='ArrowRight'){const n=allNodes(tree).find(x=>x.id===selectedId);if(n?.children?.length&&n.collapsed){n.collapsed=false;buildDOM();}}
+  if(e.key==='ArrowLeft'){const n=allNodes(tree).find(x=>x.id===selectedId);if(n?.children?.length&&!n.collapsed){n.collapsed=true;buildDOM();}}
+  if(e.key==='PageDown'){const ni=Math.min(allRows.length-1,idx+10);selectedId=allRows[ni].id;updateDOM();scrollSel();}
+  if(e.key==='PageUp'){const ni=Math.max(0,idx-10);selectedId=allRows[ni].id;updateDOM();scrollSel();}
+  if(e.key==='Home'){selectedId=allRows[0]?.id;updateDOM();scrollSel();}
+});
+function scrollSel(){const el=domMap[selectedId];if(el)el.scrollIntoView({block:'nearest',behavior:'smooth'});}
+
+/* ════════════════════════════════════════════════════════
+   ADVANCED OPTIONS PANEL
+════════════════════════════════════════════════════════ */
+const advOverlay=document.getElementById('adv-overlay');
+const advPanel=document.getElementById('adv-panel');
+
+function openAdv(){advOverlay.classList.add('open');advPanel.classList.add('open');}
+function closeAdv(){advOverlay.classList.remove('open');advPanel.classList.remove('open');}
+
+document.getElementById('btn-adv').addEventListener('click',openAdv);
+document.getElementById('adv-close').addEventListener('click',closeAdv);
+advOverlay.addEventListener('click',closeAdv);
+
+/* Font size */
+const fsRange=document.getElementById('opt-fontsize');
+const fsVal=document.getElementById('opt-fontsize-val');
+fsRange.addEventListener('input',()=>{
+  fsVal.textContent=fsRange.value+'px';
+  document.documentElement.style.setProperty('--fs',fsRange.value+'px');
+  document.documentElement.style.setProperty('--fs-sm',(parseFloat(fsRange.value)-1.5)+'px');
+  document.documentElement.style.setProperty('--fs-xs',(parseFloat(fsRange.value)-2.5)+'px');
+});
+
+/* Row height */
+[['rh-compact',18],['rh-normal',22],['rh-loose',28]].forEach(([id,h])=>{
+  document.getElementById(id).addEventListener('click',()=>{
+    document.documentElement.style.setProperty('--row-h',h+'px');
+    ['rh-compact','rh-normal','rh-loose'].forEach(x=>document.getElementById(x).classList.remove('on'));
+    document.getElementById(id).classList.add('on');
+    buildDOM();
+  });
+});
+
+/* Accent color */
+document.getElementById('color-swatches').addEventListener('click',e=>{
+  const sw=e.target.closest('.cswatch');if(!sw)return;
+  document.querySelectorAll('.cswatch').forEach(x=>x.classList.remove('sel-swatch'));
+  sw.classList.add('sel-swatch');
+  document.documentElement.style.setProperty('--accent',sw.dataset.c||'#5b9cf5');
+});
+
+/* BG intensity */
+const bgi=document.getElementById('opt-bgintensity');
+const bgiV=document.getElementById('opt-bgintensity-val');
+const bgLevels=['#06080c','#090b10','#0b0d12','#0f121a','#141820'];
+bgi.addEventListener('input',()=>{
+  bgiV.textContent=bgi.value;
+  document.documentElement.style.setProperty('--bg',bgLevels[parseInt(bgi.value)-1]||'#0b0d12');
+});
+
+/* Interval select */
+document.getElementById('opt-interval').addEventListener('change',e=>{
+  intervalMs=parseInt(e.target.value);
+  document.getElementById('btn-interval').textContent='⏱ '+intervalMs+'ms';
+});
+
+/* SMA */
+['sma-0','sma-5','sma-10'].forEach(id=>{
+  document.getElementById(id).addEventListener('click',()=>{
+    smaWindow=parseInt(id.split('-')[1]);
+    ['sma-0','sma-5','sma-10'].forEach(x=>document.getElementById(x).classList.toggle('on',x===id));
+    document.getElementById('btn-avg').textContent='〰 avg:'+smaWindow+'s';
+  });
+});
+
+/* Temp unit */
+document.getElementById('tu-c').addEventListener('click',()=>{showF=false;['tu-c','tu-f'].forEach(id=>document.getElementById(id).classList.toggle('on',id==='tu-c'));});
+document.getElementById('tu-f').addEventListener('click',()=>{showF=true;['tu-c','tu-f'].forEach(id=>document.getElementById(id).classList.toggle('on',id==='tu-f'));});
+
+/* Power unit */
+document.getElementById('pp-watts').addEventListener('click',()=>{showMW=false;['pp-watts','pp-mw'].forEach(id=>document.getElementById(id).classList.toggle('on',id==='pp-watts'));});
+document.getElementById('pp-mw').addEventListener('click',()=>{showMW=true;['pp-watts','pp-mw'].forEach(id=>document.getElementById(id).classList.toggle('on',id==='pp-mw'));});
+
+/* Power level filter */
+const fltIds=['flt-all','flt-green','flt-yellow','flt-orange','flt-red'];
+fltIds.forEach(id=>{
+  document.getElementById(id).addEventListener('click',()=>{
+    fltIds.forEach(x=>document.getElementById(x).classList.remove('on'));
+    document.getElementById(id).classList.add('on');
+    pwrLevelFilter=id.replace('flt-','');
+    buildDOM();
+  });
+});
+
+/* Min power range */
+const mpRange=document.getElementById('opt-minpwr');
+const mpVal=document.getElementById('opt-minpwr-val');
+mpRange.addEventListener('input',()=>{
+  minPwrFilter=parseFloat(mpRange.value);
+  mpVal.textContent=minPwrFilter.toFixed(1)+' W';
+  buildDOM();
+});
+
+/* Column toggles */
+document.getElementById('col-freq').addEventListener('change',e=>{
+  document.querySelectorAll('[id^="fr-"]').forEach(el=>el.style.display=e.target.checked?'':'none');
+  document.getElementById('col-hdr').style.gridTemplateColumns=e.target.checked?
+    'var(--name-col,380px) 88px var(--temp-col,80px) var(--pwr-col,96px) var(--cum-col,100px) 1fr':
+    'var(--name-col,380px) 0px var(--temp-col,80px) var(--pwr-col,96px) var(--cum-col,100px) 1fr';
+});
+document.getElementById('col-temp').addEventListener('change',e=>{
+  document.querySelectorAll('[id^="t-"]').forEach(el=>el.style.display=e.target.checked?'':'none');
+});
+document.getElementById('col-cum').addEventListener('change',e=>{
+  document.querySelectorAll('[id^="cm-"]').forEach(el=>el.style.display=e.target.checked?'':'none');
+});
+document.getElementById('col-spark').addEventListener('change',e=>{
+  showSpark=e.target.checked;
+  buildDOM();
+});
+document.getElementById('col-util').addEventListener('change',e=>{
+  showUtil=e.target.checked;
+  buildDOM();
+});
+
+/* Chart height */
+const chH=document.getElementById('opt-charth');
+const chHV=document.getElementById('opt-charth-val');
+chH.addEventListener('input',()=>{
+  chHV.textContent=chH.value+'px';
+  document.getElementById('bot').style.flexBasis=chH.value+'px';
+  resizeChart();
+});
+
+/* Auto-pin */
+document.getElementById('opt-autopin').addEventListener('change',e=>{autoPinTop=e.target.checked;});
+/* Animate */
+document.getElementById('opt-animate').addEventListener('change',e=>{animChart=e.target.checked;});
+
+/* Export */
+function exportJSON(){
+  const data={timestamp:new Date().toISOString(),elapsed:totalElapsed,nodes:{}};
+  for(const n of allNodes(tree)){
+    data.nodes[n.id]={label:n.label,power:n.power,freq:n.freq,temp:n.temp,cumulative:n.cumulative};
+  }
+  return JSON.stringify(data,null,2);
+}
+function exportCSV(){
+  let csv='id,label,power_W,freq_MHz,temp_C,cumulative_mWh\n';
+  for(const n of allNodes(tree)){
+    csv+=`${n.id},"${n.label}",${n.power.toFixed(4)},${n.freq||''},${n.temp?Math.round(n.temp):''},${(n.cumulative*1000).toFixed(3)}\n`;
+  }
+  return csv;
+}
+function download(content,filename,type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([content],{type}));
+  a.download=filename;a.click();
+}
+document.getElementById('exp-json').addEventListener('click',()=>{download(exportJSON(),'macpow-snapshot.json','application/json');showToast('JSON exported');});
+document.getElementById('exp-csv').addEventListener('click',()=>{download(exportCSV(),'macpow-snapshot.csv','text/csv');showToast('CSV exported');});
+document.getElementById('exp-copy').addEventListener('click',()=>{navigator.clipboard?.writeText(exportJSON()).then(()=>showToast('Copied to clipboard!'));});
+
+/* Toast */
+let toastTimer;
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),2200);
+}
+
+/* ════════════════════════════════════════════════════════
+   MAIN LOOP
+════════════════════════════════════════════════════════ */
+let lastT=performance.now(),lastRender=0;
+
+function loop(now){
+  const dt=(now-lastT)/1000;lastT=now;
+  simTick(dt);
+  if(now-lastRender>=intervalMs){
+    lastRender=now;
+    updateDOM();
+    drawMainChart();
+    for(const n of allRows)if(n._canvas&&showSpark)drawSpark(n._canvas,n.hist,sparkColor(n.power));
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ════════ INIT ════════ */
+resizeChart();
+window.addEventListener('resize',()=>{resizeChart();drawMainChart();});
+buildDOM();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
